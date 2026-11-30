@@ -186,6 +186,12 @@ Q="mysql -h $(rds_endpoint) -u admin -N db_tcc"
 if [ "\$(\$Q -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='db_tcc' AND table_name='teams' AND column_name='plan'")" != "0" ]; then
   \$Q -e "INSERT INTO users (email, password, name) SELECT 'admin.sistema@creatorworkbench.test', '\$HASH', 'Admin do Sistema' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM users WHERE email='admin.sistema@creatorworkbench.test')"
   \$Q -e "UPDATE teams SET plan='AGENCIA', plan_source='MANUAL', plan_expires_at=NULL WHERE name='Equipe Office Resolve'" && echo "plano AGENCIA aplicado (se a equipe existe)"
+  # membros de demonstracao direto no banco: POST /teams/{t}/members so cria convite (decisao 22)
+  for pair in "bia.criadora@creatorworkbench.test:CREATOR" "rui.revisor@creatorworkbench.test:REVIEWER"; do
+    \$Q -e "INSERT INTO team_members (team_id, user_id, role, joined_at) SELECT t.id, u.id, '\${pair##*:}', UTC_TIMESTAMP() FROM teams t JOIN users u ON u.email='\${pair%%:*}' WHERE t.name='Equipe Office Resolve' AND NOT EXISTS (SELECT 1 FROM team_members m WHERE m.team_id=t.id AND m.user_id=u.id)"
+    \$Q -e "DELETE i FROM team_invites i JOIN teams t ON t.id=i.team_id WHERE t.name='Equipe Office Resolve' AND i.email='\${pair%%:*}'"
+  done
+  echo "membros de demonstracao: \$(\$Q -e "SELECT COUNT(*) FROM team_members m JOIN teams t ON t.id=m.team_id WHERE t.name='Equipe Office Resolve'") na equipe"
 else
   echo "teams.plan ainda nao existe: nada a fazer"
 fi
