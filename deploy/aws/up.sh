@@ -23,6 +23,8 @@ fi
 aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days 7
 
 # --- RDS ----------------------------------------------------------------------------------------------------
+SG_RDS="$(ensure_rds_sg)"
+ensure_db_subnet_group
 if [ "$(rds_status)" = "ABSENT" ]; then
   log "Criando RDS $RDS_ID (db.t3.micro, MySQL 8.0)"
   aws rds create-db-instance --db-instance-identifier "$RDS_ID" --db-instance-class db.t3.micro --engine mysql --engine-version 8.0 \

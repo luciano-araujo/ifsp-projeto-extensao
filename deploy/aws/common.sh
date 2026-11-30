@@ -23,7 +23,10 @@ DB_SUBNET_GROUP=creator-workbench-db-subnet
 # IDs fixos abaixo pertencem a ESTA conta/Learner Lab (VPC padrao 172.31.0.0/16); em outra conta, ajuste-os.
 SG_APP=sg-08da4c9f8f5c0d45c     # legado (22 aberto ao mundo): NAO e usado pelo builder
 SG_BUILDER_NAME=SG-CreatorWorkbench-Builder
-SG_RDS=sg-0bcb25f9250e29521     # SG-CreatorWorkbench-RDS (3306 da VPC)
+SG_RDS_NAME=SG-CreatorWorkbench-RDS   # 3306 so de dentro da VPC; criado por ensure_rds_sg quando nao existe
+VPC_ID="$(aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)"
+SG_RDS="$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$SG_RDS_NAME" "Name=vpc-id,Values=$VPC_ID" --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null || true)"
+[ "$SG_RDS" = "None" ] && SG_RDS=""
 VPC_CIDR=172.31.0.0/16
 EKS_VERSION=1.35
 # subnets publicas em 3 AZs que o EKS aceita (us-east-1e nao aceita plano de controle)
@@ -103,9 +106,24 @@ ensure_cert() { # ensure_cert <dns-do-elb> -> imprime o ARN
 }
 
 # SG proprio do builder: SSH (22) somente do IP publico atual do operador (/32). Imprime o id do SG.
+# SG do RDS e DB subnet group: recriados quando a conta foi limpa (antes eram IDs fixos mantidos entre demonstracoes).
+ensure_rds_sg() { # imprime o id
+  local sg="$SG_RDS"
+  if [ -z "$sg" ]; then
+    sg="$(aws ec2 create-security-group --group-name "$SG_RDS_NAME" --description "MySQL do Creator Workbench, so de dentro da VPC" --vpc-id "$VPC_ID" \
+      --tag-specifications "ResourceType=security-group,Tags=[{Key=Project,Value=$PROJECT}]" --query GroupId --output text)"
+  fi
+  echo "$sg"
+}
+ensure_db_subnet_group() {
+  aws rds describe-db-subnet-groups --db-subnet-group-name "$DB_SUBNET_GROUP" >/dev/null 2>&1 && return 0
+  aws rds create-db-subnet-group --db-subnet-group-name "$DB_SUBNET_GROUP" --db-subnet-group-description "Creator Workbench RDS" \
+    --subnet-ids ${EKS_SUBNETS//,/ } --tags "Key=Project,Value=$PROJECT" >/dev/null
+}
+
 ensure_builder_sg() {
   local vpc sg myip old
-  vpc="$(aws ec2 describe-security-groups --group-ids "$SG_RDS" --query 'SecurityGroups[0].VpcId' --output text)"
+  vpc="$VPC_ID"
   sg="$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$SG_BUILDER_NAME" "Name=vpc-id,Values=$vpc" --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null)"
   if [ -z "$sg" ] || [ "$sg" = "None" ]; then
     sg="$(aws ec2 create-security-group --group-name "$SG_BUILDER_NAME" --description "SSH do operador para o builder do Creator Workbench" --vpc-id "$vpc" \
