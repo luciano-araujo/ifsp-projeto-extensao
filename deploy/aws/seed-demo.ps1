@@ -25,13 +25,14 @@ $bia = Login "bia.criadora@creatorworkbench.test"
 
 # Team first, so it is Ana's first team (no empty personal team in front of it)
 # Reaproveita a equipe se uma execucao anterior ja a criou
-$existing = @(Call GET "/api/v1/teams" $ana) | Where-Object { $_.name -eq "Equipe Office Resolve" } | Select-Object -First 1
+# "| ForEach-Object { $_ }": no PowerShell 5.1 o ConvertFrom-Json devolve a lista como UM objeto; sem isso @([]).Count seria 1
+$existing = @(Call GET "/api/v1/teams" $ana | ForEach-Object { $_ }) | Where-Object { $_.name -eq "Equipe Office Resolve" } | Select-Object -First 1
 if ($existing) { $team = $existing.id } else { $team = (Call POST "/api/v1/teams" $ana @{ name = "Equipe Office Resolve" }).id }
 # Hook (args[2] = executavel, args[3] = argumento): aplica o plano AGENCIA e insere Bia (CREATOR) e Rui (REVIEWER) direto no banco.
 # Desde a decisao 22, POST /teams/{t}/members so cria um convite, entao a participacao nao pode mais vir pela API.
 if ($args[2]) { & $args[2] $args[3] | Out-Host }
 $cols = (Call GET "/api/v1/teams/$team/board" $ana).columns
-$jaTem = @($cols | ForEach-Object { $_.cards } | Where-Object { $_ }).Count + @(Call GET "/api/v1/teams/$team/ideas" $ana).Count
+$jaTem = @($cols | ForEach-Object { $_.cards } | Where-Object { $_ }).Count + @(Call GET "/api/v1/teams/$team/ideas" $ana | ForEach-Object { $_ }).Count
 if ($jaTem -gt 0) { Write-Output "A equipe ja tem $jaTem ideias/projetos: dados de demonstracao nao foram recriados."; exit 0 }
 $col = @{}; foreach ($c in $cols) { $col[$c.name] = $c.id }
 Write-Output ("colunas: " + (($cols | ForEach-Object { $_.name }) -join ", "))
